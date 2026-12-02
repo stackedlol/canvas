@@ -1,0 +1,181 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>render</title>
+<!-- build helper: draws one micro render per call and hands it back as a data URL -->
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet" />
+<style>html,body{margin:0;background:#0b0b0b}</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<script type="module">
+const W = 320, H = 200;
+const GROUND = "#111111";
+
+function surface(scale) {
+  const c = document.createElement("canvas");
+  c.width = W * scale; c.height = H * scale;
+  const g = c.getContext("2d");
+  g.scale(scale, scale);
+  g.fillStyle = GROUND; g.fillRect(0, 0, W, H);
+  return { c, g };
+}
+const out = (c) => c.toDataURL("image/webp", 0.86);
+
+/* ---------- code: a minimap in the file's own shape ---------- */
+const ACCENT = {
+  ts: "#7d9cf0", tsx: "#7d9cf0", js: "#e3c27a", mjs: "#e3c27a", css: "#d48ccf", json: "#9cc98a",
+  md: "#d9d9d9", zig: "#f0a35e", html: "#e3836a", sh: "#8fd1a8", txt: "#bdbdbd", license: "#8a8a8a",
+  svg: "#e3836a", gitmodules: "#8fd1a8",
+};
+const KW = /^(const|let|var|function|return|if|else|for|while|import|export|from|class|new|async|await|pub|fn|struct|type|interface|extends|default|switch|case|break|continue|try|catch|throw|this|true|false|null|undefined|void|comptime|defer)$/;
+
+function tokens(line, ext) {
+  const out = [];
+  const re = /(\/\/.*$|#(?![0-9a-f]{3,8}\b).*$|\/\*.*?\*\/|<!--.*?-->)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`)|(\b\d[\d.xa-f_]*\b|#[0-9a-f]{3,8}\b)|([A-Za-z_$][\w$-]*)|([^\sA-Za-z_$\d"'`]+)/gi;
+  let m;
+  const hashComment = ["sh", "md", "gitmodules", "txt"].includes(ext);
+  while ((m = re.exec(line))) {
+    let k = m[1] ? "c" : m[2] ? "s" : m[3] ? "n" : m[4] ? (KW.test(m[4]) ? "k" : "i") : "p";
+    if (m[1] && m[1][0] === "#" && !hashComment) { k = "p"; re.lastIndex = m.index + 1; out.push([m.index, 1, k]); continue; }
+    out.push([m.index, m[0].length, k]);
+  }
+  return out;
+}
+
+function drawCode(ext, text, scale) {
+  const { c, g } = surface(scale);
+  const acc = ACCENT[ext] || "#a9a9a9";
+  const prose = ext === "md" || ext === "txt" || ext === "license";
+  const lines = text.replace(/\t/g, "  ").split("\n");
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  const PAD = 12, COLS = prose ? 64 : 76;
+  let u = 4.2, cols, rows;
+  for (; u > 0.8; u -= 0.1) {
+    cols = Math.max(1, Math.floor((W - 2 * PAD + 9 * u) / ((COLS + 9) * u)));
+    rows = Math.floor((H - 2 * PAD) / (2.9 * u));
+    if (cols * rows >= lines.length) break;
+  }
+  const colW = (COLS + 9) * u, rowH = 2.9 * u, bar = Math.max(0.9, u * 1.35);
+  const ink = { c: "rgba(255,255,255,.13)", s: acc, n: acc, k: "rgba(255,255,255,.78)", i: "rgba(255,255,255,.42)", p: "rgba(255,255,255,.22)" };
+  lines.slice(0, cols * rows).forEach((line, i) => {
+    const x0 = PAD + Math.floor(i / rows) * colW, y = PAD + (i % rows) * rowH;
+    if (prose) {
+      const head = /^#{1,3}\s/.test(line), item = /^\s*([-*]|\d+\.)\s/.test(line), fence = /^```/.test(line);
+      g.fillStyle = head ? "rgba(255,255,255,.92)" : fence ? acc : item ? "rgba(255,255,255,.5)" : "rgba(255,255,255,.34)";
+      const words = line.replace(/^#+\s/, "").split(/(\s+)/);
+      let x = x0 + (item ? u * 2 : 0);
+      for (const w of words) {
+        const len = Math.min(w.length, COLS);
+        if (w.trim() && x - x0 < COLS * u) g.fillRect(x, y, Math.min(len * u, x0 + COLS * u - x), head ? bar * 1.5 : bar);
+        x += w.length * u;
+      }
+      return;
+    }
+    for (const [at, len, k] of tokens(line, ext)) {
+      if (at >= COLS) break;
+      g.fillStyle = ink[k];
+      g.fillRect(x0 + at * u, y, Math.min(len, COLS - at) * u, bar);
+    }
+  });
+  return out(c);
+}
+
+/* ---------- binaries: the bytes themselves as a field ---------- */
+function drawBytes(ext, { bytes, size }, scale) {
+  const { c, g } = surface(scale);
+  const raw = Uint8Array.from(atob(bytes), (ch) => ch.charCodeAt(0));
+  const cell = 4, cw = W / cell, ch = H / cell;
+  const tint = ext === "wasm" ? [140, 150, 255] : [255, 190, 130];
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+    const v = raw[Math.floor(((y * cw + x) / (cw * ch)) * raw.length)] / 255;
+    const a = Math.pow(v, 1.6);
+    g.fillStyle = `rgba(${tint[0]},${tint[1]},${tint[2]},${(a * 0.85).toFixed(3)})`;
+    g.fillRect(x * cell + 0.5, y * cell + 0.5, cell - 1, cell - 1);
+  }
+  return out(c);
+}
+
+/* ---------- images: full bleed when opaque, held on a contrasting card when cut out ---------- */
+function load(url) {
+  return new Promise((r, j) => { const i = new Image(); i.crossOrigin = "anonymous"; i.onload = () => r(i); i.onerror = j; i.src = url; });
+}
+async function drawImage(ext, { url }, scale) {
+  const img = await load(url);
+  const iw = img.naturalWidth || 300, ih = img.naturalHeight || 300;
+  const probe = document.createElement("canvas"); probe.width = probe.height = 48;
+  const pg = probe.getContext("2d"); pg.drawImage(img, 0, 0, 48, 48);
+  const d = pg.getImageData(0, 0, 48, 48).data;
+  let cover = 0, lum = 0;
+  for (let i = 0; i < d.length; i += 4) { const a = d[i + 3] / 255; cover += a; lum += a * (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255; }
+  const opaque = cover / (48 * 48) > 0.97;
+  const { c, g } = surface(scale);
+  if (opaque) {
+    const s = Math.max(W / iw, H / ih);
+    g.drawImage(img, (W - iw * s) / 2, (H - ih * s) / 2, iw * s, ih * s);
+  } else {
+    const dark = lum / Math.max(cover, 1) < 0.42;
+    g.fillStyle = dark ? "#e7e6e2" : GROUND; g.fillRect(0, 0, W, H);
+    const s = Math.min((W * 0.62) / iw, (H * 0.62) / ih);
+    g.drawImage(img, (W - iw * s) / 2, (H - ih * s) / 2, iw * s, ih * s);
+  }
+  return out(c);
+}
+
+/* ---------- fonts: a specimen in the face ---------- */
+async function drawFont(ext, { url }, scale) {
+  const face = new FontFace("Specimen", `url(${url})`);
+  await face.load(); document.fonts.add(face);
+  const { c, g } = surface(scale);
+  g.fillStyle = "#ececec";
+  g.font = "112px Specimen"; g.textBaseline = "alphabetic";
+  g.fillText("Aa", 18, 128);
+  g.fillStyle = "rgba(255,255,255,.4)";
+  g.font = "15px Specimen";
+  g.fillText("ABCDEFGHIJKLMNOPQRSTUVWXYZ", 20, 160);
+  g.fillText("abcdefghijklmnopqrstuvwxyz 0123456789", 20, 181);
+  return out(c);
+}
+
+/* ---------- models: a turned three-quarter view ---------- */
+async function drawModel(ext, { url }, scale) {
+  const THREE = await import("three");
+  const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
+  const { RoomEnvironment } = await import("three/addons/environments/RoomEnvironment.js");
+  const w = W * scale, h = H * scale;
+  const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  r.setSize(w, h, false); r.setClearColor(GROUND);
+  r.toneMapping = THREE.ACESFilmicToneMapping;
+  const scene = new THREE.Scene();
+  scene.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture;
+  const gltf = await new GLTFLoader().loadAsync(url);
+  const obj = gltf.scene; scene.add(obj);
+  const box = new THREE.Box3().setFromObject(obj), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
+  obj.position.sub(mid);
+  const cam = new THREE.PerspectiveCamera(30, w / h, 0.01, 1000);
+  const dist = Math.max(size.x, size.y, size.z) * 2.1;
+  cam.position.set(dist * 0.45, dist * 0.12, dist); cam.lookAt(0, 0, 0);
+  r.render(scene, cam);
+  const data = r.domElement.toDataURL("image/webp", 0.86);
+  r.dispose();
+  return data;
+}
+
+window.draw = async (kind, ext, arg, scale = 1) => {
+  if (kind === "code") return drawCode(ext, arg.text, scale);
+  if (kind === "data") return drawBytes(ext, arg, scale);
+  if (kind === "image") return drawImage(ext, arg, scale);
+  if (kind === "font") return drawFont(ext, arg, scale);
+  if (kind === "model") return drawModel(ext, arg, scale);
+  throw new Error("unknown kind " + kind);
+};
+window.ready = document.fonts.ready.then(() => true);
+</script>
+</body>
+</html>

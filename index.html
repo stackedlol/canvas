@@ -1,0 +1,1045 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>canvas</title>
+<link rel="icon" href="favicon.svg" />
+<script>
+  // a saved choice wins, otherwise follow the system
+  try { document.documentElement.dataset.theme = localStorage.getItem("canvas-theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"); } catch {}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  /* One typeface, one ground. Words stay out of the way; the renders are the page. */
+  :root {
+    --bg: #0a0a0a; --side: #0c0c0c; --raise: #141414;
+    --line: rgba(255,255,255,.07); --hover: rgba(255,255,255,.045); --on: rgba(255,255,255,.075);
+    --ink: #ededed; --soft: rgba(237,237,237,.62); --mute: rgba(237,237,237,.36); --faint: rgba(237,237,237,.16);
+    --view: #111; --shadow: rgba(0,0,0,.55); --pick: rgba(255,255,255,.7);
+    --ease: cubic-bezier(.22,1,.36,1);
+    --side-w: 212px;
+    color-scheme: dark;
+  }
+  /* light: warm paper, same quiet hierarchy, ink flipped */
+  :root[data-theme="light"] {
+    --bg: #f4f4f1; --side: #fafaf8; --raise: #ebebe7;
+    --line: rgba(0,0,0,.08); --hover: rgba(0,0,0,.045); --on: rgba(0,0,0,.07);
+    --ink: #151515; --soft: rgba(21,21,21,.66); --mute: rgba(21,21,21,.42); --faint: rgba(21,21,21,.24);
+    --view: #e8e8e4; --shadow: rgba(30,30,20,.14); --pick: rgba(0,0,0,.75);
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
+    font: 500 13px/1.35 Manrope, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  button, input { font: inherit; color: inherit; background: none; border: 0; outline: 0; }
+  button { cursor: pointer; }
+  svg.i { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ---------- side ---------- */
+  aside {
+    position: fixed; inset: 0 auto 0 0; width: var(--side-w); z-index: 3;
+    background: var(--side); border-right: 1px solid var(--line);
+    display: flex; flex-direction: column; padding: 18px 10px 14px;
+    transition: transform .42s var(--ease);
+  }
+  body.folded aside { transform: translateX(-100%); }
+  .head { display: flex; align-items: center; justify-content: space-between; padding: 2px 8px 0 10px; height: 30px; }
+  .mark { font-weight: 600; font-size: 18px; letter-spacing: -.025em; }
+  .fold { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: var(--mute); transition: color .2s, background .2s; }
+  .fold:hover { color: var(--ink); background: var(--hover); }
+  .tools { display: flex; gap: 2px; }
+  body.building #refresh svg { animation: spin .9s linear infinite; }
+  body.building #refresh { color: var(--ink); pointer-events: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #theme .moon, [data-theme="light"] #theme .sun { display: none; }
+  [data-theme="light"] #theme .moon { display: block; }
+  .unfold { position: fixed; top: 19px; left: 14px; z-index: 2; opacity: 0; pointer-events: none; transition: opacity .3s var(--ease); }
+  body.folded .unfold { opacity: 1; pointer-events: auto; }
+
+  .find { margin: 20px 0 14px; display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 10px;
+    border-radius: 8px; background: var(--raise); color: var(--mute); }
+  .find input { flex: 1; min-width: 0; color: var(--ink); }
+  .find input::placeholder { color: var(--mute); }
+  .find kbd { font: inherit; font-size: 11px; color: var(--faint); }
+  .find:focus-within kbd { opacity: 0; }
+
+  nav { display: flex; flex-direction: column; gap: 1px; }
+  .item { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-radius: 7px;
+    color: var(--soft); text-align: left; transition: color .18s, background .18s; }
+  .item:hover { background: var(--hover); color: var(--ink); }
+  .item.on { background: var(--on); color: var(--ink); }
+  /* the tags share one highlight that glides to the selected one */
+  #kinds { position: relative; }
+  #kinds .item { position: relative; }
+  #kinds .item.on { background: transparent; }
+  #kinds .glider { position: absolute; left: 0; right: 0; top: 0; border-radius: 7px; background: var(--on); pointer-events: none;
+    transition: transform .38s var(--ease), height .38s var(--ease); }
+  .item span:not(.dot) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item em { font-style: normal; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .item .dot { width: 15px; display: grid; place-items: center; }
+  .item .dot i { width: 5px; height: 5px; border-radius: 1px; background: currentColor; opacity: .45; }
+  .item.on .dot i { opacity: 1; }
+  .rule { height: 1px; background: var(--line); margin: 12px 10px; }
+  .projects { overflow-y: auto; flex: 1; scrollbar-width: none; margin: 0 -2px; padding: 0 2px; }
+  .projects::-webkit-scrollbar { display: none; }
+  .foot { padding: 10px 10px 0; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+  /* ---------- stage ---------- */
+  main { position: fixed; inset: 0; left: var(--side-w); transition: left .42s var(--ease); touch-action: none; }
+  body.folded main { left: 0; }
+  canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+  canvas.over { cursor: pointer; }
+  canvas.drag { cursor: grabbing; }
+
+  /* view pill: the blocks as grids, or as loose masses */
+  .views { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 2px; padding: 3px;
+    background: var(--side); border: 1px solid var(--line); border-radius: 999px; z-index: 1; }
+  .views button { height: 26px; padding: 0 14px; border-radius: 999px; color: var(--mute); font-size: 12.5px; transition: color .2s, background .2s; }
+  .views button:hover { color: var(--ink); }
+  .views button.on { color: var(--ink); background: var(--on); }
+  .views .sep { width: 1px; margin: 5px 3px; background: var(--line); }
+  .views #fire { width: 32px; padding: 0; display: grid; place-items: center; }
+  .views #fire.on { color: var(--ink); background: var(--on); }
+  .zoom { position: absolute; right: 16px; bottom: 16px; display: flex; align-items: center; height: 34px; padding: 0 4px;
+    background: var(--side); border: 1px solid var(--line); border-radius: 9px; color: var(--soft); }
+  .zoom button { width: 28px; height: 26px; display: grid; place-items: center; border-radius: 6px; color: var(--mute); transition: color .2s, background .2s; }
+  .zoom button:hover { color: var(--ink); background: var(--hover); }
+  .zoom output { min-width: 46px; text-align: center; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+
+  /* ---------- drawer ---------- */
+  .drawer { position: fixed; top: 10px; right: 10px; bottom: 10px; width: min(440px, calc(100vw - 20px)); z-index: 4;
+    background: var(--side); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden;
+    transform: translateX(calc(100% + 24px)); transition: transform .5s var(--ease); box-shadow: 0 30px 80px var(--shadow); }
+  .drawer.on { transform: none; }
+  .drawer .bar { display: flex; align-items: center; gap: 4px; height: 46px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); }
+  .drawer .bar b { flex: 1; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .drawer .bar a, .drawer .bar button { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 7px; color: var(--mute); transition: color .2s, background .2s; }
+  .drawer .bar a:hover, .drawer .bar button:hover { color: var(--ink); background: var(--hover); }
+  .view { position: relative; flex: none; aspect-ratio: 16/10; background: var(--view); overflow: hidden; }
+  .view > * { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: contain; }
+  .view iframe { width: 200%; height: 200%; transform: scale(.5); transform-origin: 0 0; background: var(--view); }
+  .meta { padding: 12px 16px; font-size: 11.5px; color: var(--mute); display: flex; gap: 12px; border-bottom: 1px solid var(--line); }
+  .meta span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  pre { flex: 1; overflow: auto; padding: 14px 16px 24px; font: 400 11px/1.65 Manrope, sans-serif; color: var(--soft); white-space: pre; tab-size: 2; scrollbar-width: thin; }
+  .sib { flex: 1; overflow-y: auto; padding: 12px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; align-content: start; scrollbar-width: none; }
+  .sib img { width: 100%; aspect-ratio: 16/10; object-fit: cover; display: block; border-radius: 3px; cursor: pointer; opacity: .55; transition: opacity .2s; background: var(--raise); }
+  .sib img:hover, .sib img.on { opacity: 1; }
+  .sib img.on { outline: 1px solid var(--pick); outline-offset: 1px; }
+
+  /* ---------- first run: name a folder, see what was found, allow it, watch it fill ---------- */
+  body.setup aside, body.setup main, body.setup .unfold, body.setup .drawer { display: none; }
+  .setup { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; }
+  .setup[hidden] { display: none; }
+  .setup .col { width: min(340px, 100%); display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .setup .logo { width: 56px; height: 56px; fill: currentColor; stroke: currentColor; margin-bottom: 30px; }
+  .setup .step { display: none; width: 100%; flex-direction: column; align-items: center; }
+  .setup[data-step="pick"] .pick, .setup[data-step="ask"] .ask, .setup[data-step="build"] .build { display: flex; }
+  .setup .field { width: 100%; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 5px 0 14px; border-radius: 10px; background: var(--raise); }
+  .setup .field input { flex: 1; min-width: 0; }
+  .setup .field input::placeholder { color: var(--mute); }
+  .setup .ghost { height: 30px; padding: 0 11px; border-radius: 7px; color: var(--soft); font-size: 12.5px; transition: color .2s, background .2s; }
+  .setup .ghost:hover { color: var(--ink); background: var(--hover); }
+  .setup .note { margin-top: 14px; min-height: 18px; font-size: 12px; color: var(--mute); }
+  .setup h1 { font-weight: 600; font-size: 18px; letter-spacing: -.025em; }
+  .setup .sub { margin-top: 5px; font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; }
+  .setup .row { margin-top: 22px; display: flex; gap: 6px; }
+  .setup .go { height: 34px; padding: 0 20px; border-radius: 9px; background: var(--ink); color: var(--bg); font-weight: 600; }
+  .setup .go:focus-visible, .setup .ghost:focus-visible { outline: 1px solid var(--pick); outline-offset: 2px; }
+  .setup .row .ghost { height: 34px; padding: 0 14px; }
+  .setup .tiles { display: grid; grid-template-columns: repeat(20, 6px); gap: 3px; margin: 2px 0 20px; }
+  .setup .tiles i { width: 6px; height: 6px; background: var(--ink); opacity: .1; transition: opacity .35s var(--ease); }
+  .setup .tiles i.on { opacity: 1; }
+  button.mark { padding: 0; cursor: pointer; }
+
+  @media (max-width: 720px) {
+    :root { --side-w: 0px; }
+    aside { width: 240px; transform: translateX(-100%); }
+    body.open aside { transform: none; }
+    .unfold { opacity: 1; pointer-events: auto; left: 16px; }
+    .drawer { top: auto; left: 10px; right: 10px; width: auto; height: 70vh; transform: translateY(calc(100% + 24px)); }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-grid" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></symbol>
+  <symbol id="i-page" viewBox="0 0 16 16"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5"/><path d="M1.75 5.75h12.5"/></symbol>
+  <symbol id="i-image" viewBox="0 0 16 16"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5"/><circle cx="5.5" cy="6.5" r="1.1"/><path d="m2.5 12 3.8-3.6 2.6 2.4 1.9-1.7 3 2.6"/></symbol>
+  <symbol id="i-video" viewBox="0 0 16 16"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5"/><path d="m6.5 5.8 3.6 2.2-3.6 2.2z"/></symbol>
+  <symbol id="i-code" viewBox="0 0 16 16"><path d="m5.5 4.5-3.5 3.5 3.5 3.5M10.5 4.5l3.5 3.5-3.5 3.5"/></symbol>
+  <symbol id="i-box" viewBox="0 0 16 16"><path d="M8 1.75 13.75 5v6L8 14.25 2.25 11V5z"/><path d="M2.25 5 8 8.25 13.75 5M8 8.25v6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.25 3.25"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 16 16"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5"/><path d="M6.25 2.75v10.5"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 16 16"><path d="M3.5 8h9"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M3.5 8h9M8 3.5v9"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 16 16"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></symbol>
+  <symbol id="i-out" viewBox="0 0 16 16"><path d="M5 11 11 5M6 5h5v5"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.75"/><path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M3.6 12.4l1.05-1.05M11.35 4.65l1.05-1.05"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 16 16"><path d="M13.25 8A5.25 5.25 0 1 1 11.7 4.3"/><path d="M13.25 2.25V5.5H10"/></symbol>
+  <symbol id="i-synapse" viewBox="0 0 16 16"><circle cx="8" cy="8" r="1.9"/><path d="M8 6.1V2.2M9.6 9 13.3 11M6.4 9 2.7 11M9.7 7.1l3.1-1.9M6.3 7.1 3.2 5.2"/><circle cx="8" cy="1.9" r=".7"/><circle cx="13.6" cy="11.2" r=".7"/><circle cx="2.4" cy="11.2" r=".7"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 16 16"><path d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 0 1 0 6.85 6.85z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+</svg>
+
+<aside>
+  <div class="head">
+    <button class="mark" id="mark" title="Change folder">canvas</button>
+    <div class="tools">
+      <button class="fold" id="refresh" aria-label="Refresh" title="Render new and changed files (r)"><svg class="i"><use href="#i-refresh"/></svg></button>
+      <button class="fold" id="theme" aria-label="Light or dark"><svg class="i sun"><use href="#i-sun"/></svg><svg class="i moon"><use href="#i-moon"/></svg></button>
+      <button class="fold" id="fold" aria-label="Hide panel"><svg class="i"><use href="#i-panel"/></svg></button>
+    </div>
+  </div>
+  <label class="find"><svg class="i"><use href="#i-search"/></svg><input id="q" placeholder="Search" autocomplete="off" spellcheck="false" /><kbd>/</kbd></label>
+  <nav id="kinds"></nav>
+  <div class="rule"></div>
+  <nav class="projects" id="projects"></nav>
+  <div class="foot" id="foot"></div>
+</aside>
+<button class="fold unfold" id="unfold" aria-label="Show panel"><svg class="i"><use href="#i-panel"/></svg></button>
+
+<main>
+  <div class="views" id="views"><button data-v="grid">Grid</button><button data-v="mass">Mass</button><i class="sep"></i><button id="fire" aria-label="Cycle through the tags" title="Cycle through the tags (s)" aria-pressed="false"><svg class="i"><use href="#i-synapse"/></svg></button></div>
+  <canvas id="c"></canvas>
+  <div class="zoom">
+    <button id="zout" aria-label="Zoom out"><svg class="i"><use href="#i-minus"/></svg></button>
+    <output id="zl">100%</output>
+    <button id="zin" aria-label="Zoom in"><svg class="i"><use href="#i-plus"/></svg></button>
+    <button id="zfit" aria-label="Fit"><svg class="i"><use href="#i-fit"/></svg></button>
+  </div>
+</main>
+
+
+<section class="drawer" id="drawer">
+  <div class="bar">
+    <b id="dname"></b>
+    <a id="dopen" target="_blank" rel="noopener" aria-label="Open"><svg class="i"><use href="#i-out"/></svg></a>
+    <button id="dclose" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="view" id="dview"></div>
+  <div class="meta"><span id="dpath"></span><span id="dsize"></span></div>
+  <pre id="dtext" hidden></pre>
+  <div class="sib" id="dsib"></div>
+</section>
+
+<section class="setup" id="setup" hidden>
+  <div class="col">
+    <svg class="logo" viewBox="0 0 96 96" aria-label="canvas"><path d="M36 60 18 78" fill="none" stroke-width="3.5"/><rect x="35" y="41" width="20" height="20"/><rect x="58" y="44" width="14" height="14"/><rect x="38" y="24" width="14" height="14"/><rect x="60" y="26" width="10" height="10"/><rect x="79" y="46" width="10" height="10"/><rect x="40" y="7" width="10" height="10"/><rect x="81" y="28" width="6" height="6"/><rect x="62" y="9" width="6" height="6"/><rect x="7" y="77" width="12" height="12"/></svg>
+    <form class="step pick" id="sform">
+      <label class="field"><input id="sdir" placeholder="~/projects" aria-label="Folder" autocomplete="off" autocapitalize="off" spellcheck="false" /><button type="button" class="ghost" id="spick" hidden>Choose</button></label>
+      <p class="note" id="smsg">The folder that holds your work.</p>
+    </form>
+    <div class="step ask">
+      <h1 id="sname"></h1>
+      <p class="sub" id="scount"></p>
+      <p class="note">Read here, on this machine. Renders are kept in ~/.canvas.</p>
+      <div class="row"><button class="ghost" id="sback">Back</button><button class="go" id="sallow">Allow</button></div>
+    </div>
+    <div class="step build">
+      <div class="tiles" id="stiles"></div>
+      <p class="sub" id="sprog"></p>
+    </div>
+  </div>
+</section>
+
+<script>
+(async () => {
+  const STUDIO = "../";                       // canvas is served at /@canvas/, the chosen directory at /
+  const CW = 40, CH = 25, GAP = 3;           // one cell, 16:10
+  const ORDER = { page: 0, video: 1, model: 2, image: 3, font: 4, code: 5, data: 6 };
+  const KINDS = [
+    { id: null, label: "Canvas", icon: "grid" },
+    { id: "page", label: "Pages", icon: "page", match: ["page"] },
+    { id: "image", label: "Images", icon: "image", match: ["image"] },
+    { id: "video", label: "Motion", icon: "video", match: ["video"] },
+    { id: "code", label: "Code", icon: "code", match: ["code"] },
+    { id: "other", label: "Objects", icon: "box", match: ["model", "font", "data"] },
+  ];
+
+  const $ = (id) => document.getElementById(id);
+  const post = (name, data) => fetch("@" + name, { method: "POST", headers: { "x-canvas": "1", "content-type": "application/json" }, body: JSON.stringify(data || {}) });
+  const state = await fetch("@state", { cache: "no-store" }).then((r) => r.json()).catch(() => ({ ready: true }));
+  const asked = new URLSearchParams(location.search).has("setup");
+
+  /* ---------- first run: a folder is named, the server says what is in it, and only Allow starts the reading ---------- */
+  if (!state.ready || asked) {
+    document.body.classList.add("setup");
+    const el = $("setup"), dir = $("sdir"), msg = $("smsg"), hint = msg.textContent, num = (n) => n.toLocaleString("en-US");
+    const go = (step) => { el.dataset.step = step; };
+    let found = null;
+    el.hidden = false;
+    $("spick").hidden = !state.picker;
+    dir.value = state.shown || "";
+    async function scan() {
+      if (!dir.value.trim()) return;
+      const r = await post("scan", { dir: dir.value }), j = await r.json().catch(() => ({}));
+      if (!r.ok) { msg.textContent = j.error || "That did not work."; return; }
+      found = j;
+      $("sname").textContent = j.name;
+      $("scount").textContent = `${num(j.projects)} ${j.projects === 1 ? "project" : "projects"} · ${num(j.files)} files${j.more ? " (the first of each)" : ""}`;
+      go("ask"); $("sallow").focus();
+    }
+    function watch(total) {
+      go("build");
+      // one square per file up to 280, lit from the lower left outward as the renders land
+      const n = Math.max(20, Math.min(280, Math.ceil((total || 280) / 20) * 20)), rows = n / 20;
+      const order = Array.from({ length: n }, (_, i) => ({ i, d: Math.hypot(i % 20, rows - 1 - Math.floor(i / 20)) + ((i * 7919) % 13) / 5 })).sort((a, b) => a.d - b.d).map((o) => o.i);
+      $("stiles").innerHTML = "<i></i>".repeat(n);
+      const cells = $("stiles").children;
+      let lit = 0;
+      const poll = async () => {
+        const s = await fetch("@state", { cache: "no-store" }).then((r) => r.json()).catch(() => null);
+        if (!s) { setTimeout(poll, 600); return; }
+        const upto = s.total ? Math.floor((s.done / s.total) * n) : 0;
+        while (lit < upto) cells[order[lit++]].classList.add("on");
+        $("sprog").textContent = s.total ? `${num(s.done)} / ${num(s.total)}` : "";
+        if (s.building) { setTimeout(poll, 160); return; }
+        if (s.ready && !s.error) { setTimeout(() => location.replace(location.pathname), 450); return; }
+        go("pick"); msg.textContent = s.error || "The build stopped.";
+      };
+      poll();
+    }
+    $("sform").onsubmit = (e) => { e.preventDefault(); scan(); };
+    dir.oninput = () => { msg.textContent = hint; };
+    $("spick").onclick = async () => { const j = await post("pick").then((r) => r.json()).catch(() => ({})); if (j.dir) { dir.value = j.dir; scan(); } };
+    $("sback").onclick = () => { go("pick"); dir.focus(); };
+    $("sallow").onclick = async () => { const r = await post("allow", { dir: found.dir }); if (r.ok) watch(found.files); else { go("pick"); msg.textContent = "That did not work."; } };
+    addEventListener("keydown", (e) => { if (e.key === "Escape" && state.ready && el.dataset.step !== "build") location.replace(location.pathname); });
+    if (state.building || (state.root && !state.ready && !asked && !state.error)) watch(state.total);
+    else { go("pick"); if (state.error) msg.textContent = state.error; dir.focus(); dir.select(); }
+    return;
+  }
+  if (state.name) { $("mark").textContent = state.name; document.title = state.name + " · canvas"; }
+  $("mark").onclick = () => { location.search = "?setup"; };
+  // the field's own colours, one set per theme
+  const PAL = {
+    dark:  { bg: "#0a0a0a", empty: "#161616", thread: "255,255,255", lit: "rgba(255,255,255,.34)", hover: "rgba(255,255,255,.85)", open: "#fff", ink: "#ededed", mute: "rgba(237,237,237,.36)", tk: 1, shade: "rgba(0,0,0,.6)" },
+    light: { bg: "#f4f4f1", empty: "#e6e6e2", thread: "0,0,0", lit: "rgba(0,0,0,.4)", hover: "rgba(0,0,0,.8)", open: "#111", ink: "#151515", mute: "rgba(21,21,21,.42)", tk: 1.7, shade: "rgba(40,36,20,.22)" },
+  };
+  let P = PAL[document.documentElement.dataset.theme] || PAL.dark;
+  let raf = 0, last = performance.now(), zNow = 0.6;
+  let VW = innerWidth, VH = innerHeight, DPR = 1;
+  const graph = await fetch("graph.json", { cache: "no-store" }).then((r) => r.json());
+  // renders keep their names across builds, so each build's timestamp keeps the browser from showing old ones
+  const thumb = (f) => "thumbs/" + f.t + "?v=" + encodeURIComponent(graph.generated || "");
+
+  /* ---------- clusters: every project packs its renders into a block ---------- */
+  function pack(files) {
+    files.sort((a, b) => ORDER[a.k] - ORDER[b.k] || a.p.localeCompare(b.p));
+    const cells = files.reduce((n, f) => n + (f.w || 1) ** 2, 0);
+    const cols = Math.max(files.some((f) => f.w === 2) ? 2 : 1, Math.round(Math.sqrt(cells * 0.95)));
+    const used = [];
+    const free = (r, c, w) => { for (let y = r; y < r + w; y++) for (let x = c; x < c + w; x++) if (x >= cols || used[y]?.[x]) return false; return true; };
+    let rows = 0;
+    for (const f of files) {
+      const w = f.w || 1;
+      for (let r = 0; ; r++) {
+        let hit = -1;
+        for (let c = 0; c <= cols - w; c++) if (free(r, c, w)) { hit = c; break; }
+        if (hit < 0) continue;
+        for (let y = r; y < r + w; y++) for (let x = hit; x < hit + w; x++) (used[y] ||= [])[x] = 1;
+        f.gx = hit * (CW + GAP); f.gy = r * (CH + GAP);
+        f.gw = w * CW + (w - 1) * GAP; f.gh = w * CH + (w - 1) * GAP;
+        rows = Math.max(rows, r + w);
+        break;
+      }
+    }
+    return { w: cols * (CW + GAP) - GAP, h: rows * (CH + GAP) - GAP };
+  }
+
+  /* ---------- mass: a block's renders as a loose round cloud of slightly varied sizes ---------- */
+  const hash = (str) => { let h = 2166136261; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619); return (h >>> 0) / 4294967296; };
+  const MW = 25, MH = 15.6, MG = 3;
+  function massPack(files) {
+    const n = files.length;
+    const items = files.map((f) => { const k = (f.w === 2 ? 1.75 : 1) * (0.8 + 0.4 * hash(f.p)); return { f, w: MW * k, h: MH * k }; });
+    items.sort((a, b) => b.w - a.w || a.f.p.localeCompare(b.f.p));          // the big ones toward the middle
+    // each render takes the free spot nearest the middle, walking out along a spiral (a little wider than tall), so the mass packs dense and round
+    const placed = [];
+    const clear = (x, y, w, h) => placed.every((o) => Math.abs(o.x - x) >= (o.w + w) / 2 + MG || Math.abs(o.y - y) >= (o.h + h) / 2 + MG);
+    for (const it of items) {
+      const turn = hash(it.f.p + "t") * 6.283;
+      for (let t = 0; ; t += 0.18) {
+        const r = 1.1 * t, a = t + turn, x = Math.cos(a) * r * 1.18, y = Math.sin(a) * r * 0.85;
+        if (clear(x, y, it.w, it.h)) { it.x = x; it.y = y; placed.push(it); break; }
+      }
+    }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const it of items) { x0 = Math.min(x0, it.x - it.w / 2); x1 = Math.max(x1, it.x + it.w / 2); y0 = Math.min(y0, it.y - it.h / 2); y1 = Math.max(y1, it.y + it.h / 2); }
+    for (const it of items) it.f.M = { x: it.x - it.w / 2 - x0, y: it.y - it.h / 2 - y0, w: it.w, h: it.h };
+    return { w: x1 - x0, h: y1 - y0 };
+  }
+
+  let seed = 7;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const clusters = graph.projects.filter((p) => p.files.length).map((p) => {
+    const size = pack(p.files);
+    const c = { id: p.id, root: !!p.root, files: p.files, ...size, G: size, M: massPack(p.files), tw: p.id.length * 7.6 + 30, x: 0, y: 0, vx: 0, vy: 0, a: 1, ta: 1, links: new Set() };
+    for (const f of p.files) {
+      f.G = { x: f.gx, y: f.gy, w: f.gw, h: f.gh };
+      // each render drifts on its own slow orbit in the mass view
+      f.w1 = 0.35 + 0.5 * hash(f.p + "a"); f.w2 = 0.35 + 0.5 * hash(f.p + "b"); f.p1 = hash(f.p + "c") * 6.283; f.p2 = hash(f.p + "d") * 6.283;
+    }
+    for (const f of p.files) { f.c = c; f.a = 1; f.ta = 1; f.s = 1; f.vs = 0; f.ox = f.oy = f.vx = f.vy = 0; const parts = f.p.split("/"); f.name = parts.length > 1 && /^index\.html$/.test(parts.at(-1)) ? parts.at(-2) : parts.at(-1); }
+    return c;
+  });
+  const byId = Object.fromEntries(clusters.map((c) => [c.id, c]));
+  const links = graph.links.filter(([a, b]) => byId[a] && byId[b]).map(([a, b, w]) => {
+    byId[a].links.add(byId[b]); byId[b].links.add(byId[a]);
+    return { a: byId[a], b: byId[b], w };
+  });
+  const files = clusters.flatMap((c) => c.files);
+
+  // start on a loose golden-angle spiral, biggest in the middle
+  [...clusters].sort((a, b) => b.w * b.h - a.w * a.h).forEach((c, i) => {
+    const r = 90 * Math.sqrt(i + 0.5), t = i * 2.39996 + rand() * 0.4;
+    c.x = Math.cos(t) * r * 1.5; c.y = Math.sin(t) * r;
+  });
+
+  /* ---------- physics: rectangles that will not overlap, held together by their references ---------- */
+  const PAD = 46;
+  let heat = 1;
+  function step() {
+    const n = clusters.length;
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const A = clusters[i], B = clusters[j];
+      // a block is as wide as its name, at the current zoom
+      const aw = Math.max(A.w, A.tw / zNow), bw = Math.max(B.w, B.tw / zNow);
+      let dx = (B.x - B.w / 2 + bw / 2) - (A.x - A.w / 2 + aw / 2), dy = B.y - A.y;
+      if (!dx && !dy) dx = rand() - 0.5;
+      const ox = (aw + bw) / 2 + PAD - Math.abs(dx), oy = (A.h + B.h) / 2 + PAD + 10 - Math.abs(dy);
+      const ma = Math.sqrt(A.w * A.h), mb = Math.sqrt(B.w * B.h), sa = mb / (ma + mb), sb = ma / (ma + mb);
+      if (ox > 0 && oy > 0) {
+        if (ox < oy) { const s = Math.sign(dx) * ox * 0.5; if (!A.pin) A.x -= s * sa * 2; if (!B.pin) B.x += s * sb * 2; }
+        else { const s = Math.sign(dy) * oy * 0.5; if (!A.pin) A.y -= s * sa * 2; if (!B.pin) B.y += s * sb * 2; }
+      } else {
+        const d2 = dx * dx + dy * dy, f = (1400 * heat) / Math.max(d2, 400);
+        A.vx -= dx * f * sa * 0.02; A.vy -= dy * f * sa * 0.02; B.vx += dx * f * sb * 0.02; B.vy += dy * f * sb * 0.02;
+      }
+    }
+    for (const L of links) {
+      const dx = L.b.x - L.a.x, dy = L.b.y - L.a.y, d = Math.hypot(dx, dy) || 1;
+      const rest = (Math.hypot(L.a.w, L.a.h) + Math.hypot(L.b.w, L.b.h)) * 0.34 + 50;
+      const f = ((d - rest) / d) * 0.012 * Math.min(2, Math.sqrt(L.w)) * heat;
+      L.a.vx += dx * f; L.a.vy += dy * f; L.b.vx -= dx * f; L.b.vy -= dy * f;
+    }
+    for (const c of clusters) {
+      if (c.pin) { c.vx = c.vy = 0; continue; }
+      const asp = Math.max(1, Math.min(2.2, VW / (VH || 1)));
+      c.vx -= c.x * 0.0014 * heat; c.vy -= c.y * 0.0014 * asp * asp * heat;
+      c.vx *= 0.82; c.vy *= 0.82;
+      c.x += c.vx; c.y += c.vy;
+    }
+    heat = Math.max(0, heat * 0.994 - 0.0004);
+  }
+  for (let i = 0; i < 40; i++) step();             // a head start, then it settles on screen
+
+  /* ---------- renders: full size plus two smaller copies for the far zooms ---------- */
+  // a small queue, so a few hundred renders arrive steadily instead of all fighting at once
+  const queue = [];
+  let loading = 0;
+  function pump() {
+    while (loading < 10 && queue.length) {
+      const f = queue.shift(); loading++;
+      const im = new Image(); im.decoding = "async";
+      im.onload = async () => {
+        try {
+          const W = im.naturalWidth, H = im.naturalHeight;
+          f.sm = await createImageBitmap(im, { resizeWidth: 96, resizeHeight: Math.round(96 * H / W), resizeQuality: "high" });
+          f.md = await createImageBitmap(im, { resizeWidth: 240, resizeHeight: Math.round(240 * H / W), resizeQuality: "high" });
+        } catch {}
+        try { f.im = await createImageBitmap(im); } catch { f.im = im; }
+        f.ready = true; loading--; pump(); dirty();
+      };
+      im.onerror = () => { loading--; if ((f.tries = (f.tries || 0) + 1) < 4) setTimeout(() => { queue.push(f); pump(); }, 300 * f.tries); pump(); };
+      im.src = thumb(f) + (f.tries ? "&r=" + f.tries : "");
+    }
+  }
+  function img(f) { return f.ready ? f : null; }
+
+  /* ---------- camera ---------- */
+  const cv = $("c"), g = cv.getContext("2d", { alpha: false });
+  const cam = { x: 0, y: 0, z: 0.5 }, aim = { x: 0, y: 0, z: 0.5, on: false };
+  let follow = true;                                 // keep everything framed while it settles, until touched
+  function resize() {
+    const r = cv.getBoundingClientRect();
+    DPR = Math.min(devicePixelRatio || 1, 2); VW = r.width; VH = r.height;
+    cv.width = Math.round(VW * DPR); cv.height = Math.round(VH * DPR);
+    dirty();
+  }
+  new ResizeObserver(resize).observe(cv);
+  resize();
+  const sx = (x) => (x - cam.x) * cam.z + VW / 2, sy = (y) => (y - cam.y) * cam.z + VH / 2;
+  const wx = (x) => (x - VW / 2) / cam.z + cam.x, wy = (y) => (y - VH / 2) / cam.z + cam.y;
+  function bounds(list) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const c of list) { x0 = Math.min(x0, c.x - c.w / 2); x1 = Math.max(x1, c.x + c.w / 2); y0 = Math.min(y0, c.y - c.h / 2 - 22); y1 = Math.max(y1, c.y + c.h / 2); }
+    return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 };
+  }
+  function frame(list, pad = 0.86, now = false) {
+    const b = bounds(list);
+    const room = drawerOpen() && VW > 720 ? 460 : 0;
+    if (!VW || !VH) return;
+    const z = Math.min(4, Math.min((VW - room) / b.w, VH / b.h) * pad);
+    Object.assign(aim, { x: b.x + room / 2 / z, y: b.y, z, on: true });
+    if (now) Object.assign(cam, { x: aim.x, y: aim.y, z: aim.z });
+    dirty();
+  }
+  function zoomAt(px, py, k) {
+    const z = Math.max(0.04, Math.min(12, (aim.on ? aim.z : cam.z) * k));
+    const ax = wx(px), ay = wy(py);
+    aim.on = false; cam.z = z;
+    cam.x = ax - (px - VW / 2) / z; cam.y = ay - (py - VH / 2) / z;
+    dirty();
+  }
+
+  /* ---------- state ---------- */
+  let hover = null, hoverC = null, kind = null, query = "", open = null;
+  const drawerOpen = () => !!open;
+  function wanted(f) {
+    const k = KINDS.find((k) => k.id === kind);
+    if (k?.match && !k.match.includes(f.k)) return false;
+    if (query && !f.p.toLowerCase().includes(query)) return false;
+    return true;
+  }
+  function retarget() {
+    const focus = hoverC && !dragging ? hoverC : null;
+    for (const c of clusters) c.ta = !focus || c === focus || focus.links.has(c) ? 1 : 0.28;
+    for (const f of files) f.ta = (wanted(f) ? 1 : 0.07) * f.c.ta;
+    dirty();
+  }
+
+  /* ---------- fluid hover: the render under the pointer swells, its neighbours flow out of the way ---------- */
+  // targets come from the hovered render; every render then springs toward its own (a touch under-damped, so it settles like liquid)
+  const K = 300, DAMP = 24;                          // ~0.3s to settle, a hint of overshoot
+  let swell = 0;                                     // how far the hovered render reaches past its own edge, world units
+  function fluid(dt) {
+    const h = hover && !dragging && !panning ? hover : null;
+    let hs = 1, hx = 0, hy = 0;
+    swell = 0;
+    if (h) {
+      const w = h.gw * cam.z;
+      hs = Math.max(w * 1.15, Math.min(128, w * 3.4)) / w;      // a readable size, not a takeover; big renders barely grow
+      swell = (hs - 1) * Math.max(h.gw, h.gh) / 2;
+      hx = h.gx + h.gw / 2; hy = h.gy + h.gh / 2;
+    }
+    let moving = false;
+    for (const f of files) {
+      let ts = 1, tx = 0, ty = 0;
+      if (h && f.c === h.c) {
+        if (f === h) ts = hs;
+        else {
+          let dx = f.gx + f.gw / 2 - hx, dy = f.gy + f.gh / 2 - hy;
+          // a short reach: the nearest give way and shrink, a few rows out barely move, so the block bulges instead of scattering
+          const d = Math.hypot(dx, dy) || 1, u = d / (swell * 0.7 + CW), k = Math.exp(-0.6 * u * u);
+          tx = (dx / d) * swell * 0.62 * k; ty = (dy / d) * swell * 0.62 * k;
+          ts = 1 - 0.42 * k;
+        }
+      }
+      if (ts === 1 && !tx && !ty && f.s === 1 && !f.ox && !f.oy && !f.vs && !f.vx && !f.vy) continue;   // at rest
+      f.vs += (ts - f.s) * K * dt; f.vs *= Math.exp(-DAMP * dt); f.s += f.vs * dt;
+      f.vx += (tx - f.ox) * K * dt; f.vx *= Math.exp(-DAMP * dt); f.ox += f.vx * dt;
+      f.vy += (ty - f.oy) * K * dt; f.vy *= Math.exp(-DAMP * dt); f.oy += f.vy * dt;
+      if (Math.abs(ts - f.s) < 0.002 && Math.abs(f.vs) < 0.01 && Math.abs(tx - f.ox) < 0.05 && Math.abs(ty - f.oy) < 0.05 && Math.abs(f.vx) + Math.abs(f.vy) < 0.1) {
+        f.s = ts; f.ox = tx; f.oy = ty; f.vs = f.vx = f.vy = 0;
+      } else moving = true;
+    }
+    return moving;
+  }
+  // a render's rectangle as it is right now, in screen space
+  function rect(f) {
+    const c = f.c, w = f.gw * f.s * cam.z, h = f.gh * f.s * cam.z;
+    let dx = f.ox, dy = f.oy;
+    if (massAmt > 0.001) {                                         // the mass breathes; the render being looked at holds still
+      const a = DRIFT * massAmt * (f === hover ? 0.15 : 1);
+      dx += Math.sin(T * f.w1 + f.p1) * a; dy += Math.cos(T * f.w2 + f.p2) * a;
+    }
+    return { x: sx(c.x - c.w / 2 + f.gx + f.gw / 2 + dx) - w / 2, y: sy(c.y - c.h / 2 + f.gy + f.gh / 2 + dy) - h / 2, w, h };
+  }
+
+  /* ---------- views: grid or mass, every render morphing across in a ripple from the block's middle ---------- */
+  const DRIFT = 2.2;
+  let view = "grid", massAmt = 0, T = 0, morph = null;
+  function setView(v, animate) {
+    view = v === "mass" ? "mass" : "grid";
+    for (const b of $("views").querySelectorAll("[data-v]")) b.classList.toggle("on", b.dataset.v === view);
+    try { localStorage.setItem("canvas-view", view); } catch {}
+    // where every block will rest once it has its new size, worked out now (quietly, then put back),
+    // so the blocks glide there with the renders instead of being shoved by the layout mid-move
+    const goal = animate ? settleFor(clusters.map((c) => view === "mass" ? c.M : c.G)) : null;
+    // every render moves in coordinates centred on its block, and the block's own size eases along with them,
+    // so neither the renders nor the block's name ever jump when the shape changes
+    for (const [ci, c] of clusters.entries()) {
+      const L = view === "mass" ? c.M : c.G;
+      c.from = { w: c.w, h: c.h, x: c.x, y: c.y }; c.to = goal ? { ...L, x: goal[ci].x, y: goal[ci].y } : { ...L, x: c.x, y: c.y };
+      let far = 1;
+      for (const f of c.files) { const t = view === "mass" ? f.M : f.G; far = Math.max(far, Math.hypot(t.x + t.w / 2 - L.w / 2, t.y + t.h / 2 - L.h / 2)); }
+      for (const f of c.files) {
+        const t = view === "mass" ? f.M : f.G;
+        f.from = { x: f.gx + f.gw / 2 - c.w / 2, y: f.gy + f.gh / 2 - c.h / 2, w: f.gw, h: f.gh };
+        f.to = { x: t.x + t.w / 2 - L.w / 2, y: t.y + t.h / 2 - L.h / 2, w: t.w, h: t.h };
+        f.delay = 110 * Math.hypot(f.to.x, f.to.y) / far;           // a slight ripple; nothing waits long
+        if (!animate) { f.gx = t.x; f.gy = t.y; f.gw = t.w; f.gh = t.h; }
+      }
+      if (!animate) { c.w = L.w; c.h = L.h; }
+    }
+    if (animate) {
+      morph = performance.now(); heat = 0;
+      hover = hoverC = null; intent = null; retarget();            // nothing swells while everything is moving
+      for (const c of clusters) c.vx = c.vy = 0;
+    }
+    else massAmt = view === "mass" ? 1 : 0;
+    dirty();
+  }
+  const MORPH = 700, SPREAD = 110;
+  // a critically damped spring's path: leaves from rest (no jolt), is at full speed within a tenth of a second (no waiting), glides in
+  const GK = 7, GN = 1 - (1 + GK) * Math.exp(-GK);
+  const glide = (t) => (1 - (1 + GK * t) * Math.exp(-GK * t)) / GN;
+  function settleFor(sizes) {
+    const keep = clusters.map((c) => [c.x, c.y, c.vx, c.vy, c.w, c.h]), h0 = heat, s0 = seed;
+    clusters.forEach((c, i) => { c.w = sizes[i].w; c.h = sizes[i].h; c.vx = c.vy = 0; });
+    heat = 0.12;
+    for (let i = 0; i < 160; i++) step();
+    const out = clusters.map((c) => ({ x: c.x, y: c.y }));
+    clusters.forEach((c, i) => { [c.x, c.y, c.vx, c.vy, c.w, c.h] = keep[i]; });
+    heat = h0; seed = s0;
+    return out;
+  }
+  function morphStep(now) {
+    if (morph == null) return false;
+    const eb = glide(Math.min(1, (now - morph) / (MORPH + SPREAD)));
+    for (const c of clusters) {
+      c.w = c.from.w + (c.to.w - c.from.w) * eb; c.h = c.from.h + (c.to.h - c.from.h) * eb;
+      if (!c.pin) { c.x = c.from.x + (c.to.x - c.from.x) * eb; c.y = c.from.y + (c.to.y - c.from.y) * eb; }
+    }
+    let done = eb >= 1;
+    for (const f of files) {
+      const p = Math.max(0, Math.min(1, (now - morph - f.delay) / MORPH)), e = glide(p);
+      if (p < 1) done = false;
+      f.gw = f.from.w + (f.to.w - f.from.w) * e; f.gh = f.from.h + (f.to.h - f.from.h) * e;
+      f.gx = f.from.x + (f.to.x - f.from.x) * e - f.gw / 2 + f.c.w / 2;
+      f.gy = f.from.y + (f.to.y - f.from.y) * e - f.gh / 2 + f.c.h / 2;
+    }
+    if (done) morph = null;
+    return true;
+  }
+
+  /* ---------- draw ---------- */
+  const LAB = new URLSearchParams(location.search).has("lab"), perf = { n: 0, sum: 0, max: 0 };   // ?lab: frame cost for headless checks
+  function dirty() { if (!raf) raf = requestAnimationFrame(tick); }
+  function tick(now) {
+    raf = 0;
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    let busy = false;
+    if (heat > 0.002 && morph == null) { step(); step(); busy = true; }
+    if (follow && heat > 0.01) frame(clusters);
+    if (aim.on) {
+      const k = 1 - Math.exp(-dt * 7);
+      cam.x += (aim.x - cam.x) * k; cam.y += (aim.y - cam.y) * k;
+      cam.z = Math.exp(Math.log(cam.z) + (Math.log(aim.z) - Math.log(cam.z)) * k);
+      if (Math.abs(aim.z - cam.z) / aim.z < 0.001 && Math.hypot(aim.x - cam.x, aim.y - cam.y) * cam.z < 0.3) { Object.assign(cam, aim); aim.on = false; }
+      else busy = true;
+    }
+    const ka = 1 - Math.exp(-dt * 14);
+    for (const c of clusters) { c.a += (c.ta - c.a) * ka; if (Math.abs(c.ta - c.a) > 0.004) busy = true; }
+    const kf = 1 - Math.exp(-dt * 9);                  // renders fade a touch softer than blocks, so tag changes crossfade
+    for (const f of files) { f.a += (f.ta - f.a) * kf; if (Math.abs(f.ta - f.a) > 0.004) busy = true; }
+    zNow = cam.z;
+    T = now / 1000;
+    if (ptr && !down && !dragging && !panning && morph == null) {
+      // hover intent: a new render takes over only once the pointer has rested on it for a beat
+      const hit = hoverAt(ptr[0], ptr[1]), f = hit?.f || null, c = hit?.c || null;
+      if (f !== hover || c !== hoverC) {
+        if (!intent || intent.f !== f || intent.c !== c) intent = { f, c, t: now };
+        if (now - intent.t >= INTENT_MS || (!hover && !hoverC)) { hover = f; hoverC = c; intent = null; retarget(); }
+        else busy = true;
+      } else intent = null;
+      cv.classList.toggle("over", !!hit);
+    }
+    if (morphStep(now)) busy = true;
+    massAmt += ((view === "mass" ? 1 : 0) - massAmt) * (1 - Math.exp(-dt * 3));
+    if (massAmt > 0.001) busy = true;                              // the mass keeps drifting
+    const t0 = LAB && performance.now();
+    if (fluid(dt)) busy = true;
+    draw();
+    if (LAB) { const ms = performance.now() - t0; perf.n++; perf.sum += ms; perf.max = Math.max(perf.max, ms); }
+    $("zl").textContent = Math.round(cam.z * 100) + "%";
+    if (busy) dirty();
+  }
+
+  const raised = [];
+  // a soft shadow blurred once per theme and stretched as nine pieces, instead of a live blur every frame
+  const SB = 18;
+  let shadowFor = null, shadowImg = null;
+  function shadow(r) {
+    if (shadowFor !== P) {
+      // 6 units square: blur margin, a 4-unit body, blur margin; the corners are the outer 2 units, the middle is flat
+      shadowFor = P; shadowImg = document.createElement("canvas"); shadowImg.width = shadowImg.height = SB * 6;
+      const s = shadowImg.getContext("2d");
+      s.shadowColor = P.shade; s.shadowBlur = SB * 0.8; s.shadowOffsetX = SB * 6;           // the shape sits off-canvas, only its shadow lands
+      s.fillStyle = "#000"; s.fillRect(SB - SB * 6, SB, SB * 4, SB * 4);
+    }
+    const x = r.x - SB, y = r.y - SB + 8, w = r.w + SB * 2, h = r.h + SB * 2, e = SB * 2;   // e: corner piece size
+    const xs = [0, e, SB * 4, SB * 6], ys = xs, dx = [x, x + e, x + w - e, x + w], dy = [y, y + e, y + h - e, y + h];
+    if (w < e * 2 || h < e * 2) { g.drawImage(shadowImg, x, y, w, h); return; }
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
+      g.drawImage(shadowImg, xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j], dx[i], dy[j], dx[i + 1] - dx[i], dy[j + 1] - dy[j]);
+  }
+  function paint(f, r) {
+    if (r.x > VW || r.y > VH || r.x + r.w < 0 || r.y + r.h < 0) return;
+    g.globalAlpha = f.a;
+    const im = img(f);
+    if (im) g.drawImage(r.w < 60 && im.sm ? im.sm : r.w < 170 && im.md ? im.md : im.im, r.x, r.y, r.w, r.h);
+    else { g.fillStyle = P.empty; g.fillRect(r.x, r.y, r.w, r.h); }
+  }
+  function draw() {
+    g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g.fillStyle = P.bg; g.fillRect(0, 0, VW, VH);
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "medium";   // renders are drawn near their own size; "high" only for swollen ones
+
+    // threads between projects that reference each other
+    g.lineWidth = 1;
+    for (const L of links) {
+      const lit = hoverC && (L.a === hoverC || L.b === hoverC);
+      g.strokeStyle = lit ? P.lit : `rgba(${P.thread},${(0.05 + Math.min(0.06, L.w * 0.008)) * P.tk * Math.min(L.a.a, L.b.a)})`;
+      g.beginPath(); g.moveTo(sx(L.a.x), sy(L.a.y)); g.lineTo(sx(L.b.x), sy(L.b.y)); g.stroke();
+    }
+
+    const pad = 30;
+    for (const c of clusters) {
+      const x0 = sx(c.x - c.w / 2), y0 = sy(c.y - c.h / 2);
+      if (x0 > VW + pad || y0 > VH + pad || x0 + c.w * cam.z < -pad || y0 + c.h * cam.z < -pad) continue;
+      // a quiet ground under the block so threads stop at its edge
+      g.globalAlpha = 1; g.fillStyle = P.bg;
+      const gw = c.w * cam.z + 4, gh = c.h * cam.z + 4;
+      if (massAmt > 0.01) { g.beginPath(); g.roundRect(x0 - 2, y0 - 2, gw, gh, massAmt * Math.min(gw, gh) / 2); g.fill(); }
+      else g.fillRect(x0 - 2, y0 - 2, gw, gh);
+      for (const f of c.files) {
+        if (f.s > 1.02) { raised.push(f); continue; }
+        paint(f, rect(f));
+      }
+    }
+    // swollen renders last, smallest first, so the one under the pointer sits on top
+    raised.sort((a, b) => a.s - b.s);
+    g.imageSmoothingQuality = "high";
+    for (const f of raised) {
+      const r = rect(f);
+      g.globalAlpha = Math.min(1, (f.s - 1) * 2.5);
+      shadow(r);
+      g.globalAlpha = 1; g.fillStyle = P.bg; g.fillRect(r.x, r.y, r.w, r.h);
+      paint(f, r);
+      g.globalAlpha = Math.min(1, (f.s - 1) * 2) * Math.max(f.a, 0.5);
+      g.strokeStyle = P.hover; g.lineWidth = 1;
+      g.strokeRect(r.x - 0.5, r.y - 0.5, r.w + 1, r.h + 1);
+      // its name, once it is big enough to be the thing you are looking at
+      if (f === hover && r.w > 40) {
+        const name = f.name.length > 42 ? f.name.slice(0, 41) + "…" : f.name;
+        g.font = "500 11.5px Manrope, sans-serif"; g.textBaseline = "top";
+        g.globalAlpha = Math.max(0, Math.min(1, (f.s - 1.3) * 3));
+        g.fillStyle = P.bg; g.fillRect(r.x - 1, r.y + r.h + 3, g.measureText(name).width + 10, 20);
+        g.fillStyle = P.ink; g.fillText(name, r.x + 4, r.y + r.h + 7);
+        g.textBaseline = "alphabetic";
+      }
+    }
+    raised.length = 0;
+    g.globalAlpha = 1;
+
+    if (open) {
+      const r = rect(open);
+      g.strokeStyle = P.open; g.lineWidth = 1.5;
+      g.strokeRect(r.x - 2, r.y - 2, r.w + 4, r.h + 4);
+    }
+
+    // names: screen-sized, sat on the block's top edge
+    g.textBaseline = "alphabetic";
+    for (const c of clusters) {
+      const x = sx(c.x - c.w / 2), y = sy(c.y - c.h / 2) - 7;
+      if (x > VW || y < -10 || y > VH + 20 || x + c.w * cam.z < -200) continue;
+      g.globalAlpha = Math.max(0.18, c.a);
+      g.font = "500 13px Manrope, sans-serif"; g.fillStyle = P.ink;
+      g.fillText(c.id, x, y);
+      const tw = g.measureText(c.id).width;
+      g.font = "500 10.5px Manrope, sans-serif"; g.fillStyle = P.mute;
+      g.fillText(String(c.files.length), x + tw + 6, y);
+      c.lx = x; c.ly = y; c.lw = tw + 24;
+    }
+    g.globalAlpha = 1;
+  }
+
+  /* ---------- hover: which render the pointer means ---------- */
+  // judged against what is on screen (neighbours where they have been pushed to), except that the swollen render only claims
+  // its middle, so it never swallows the tiles around it; a short rest (INTENT_MS) is needed before the hover moves on
+  let ptr = null, intent = null;
+  const INTENT_MS = 50;
+  function hoverAt(px, py) {
+    for (let i = clusters.length - 1; i >= 0; i--) {
+      const c = clusters[i];
+      if (px >= c.lx - 4 && px <= c.lx + c.lw && py >= c.ly - 15 && py <= c.ly + 5) return { c };
+    }
+    if (hover) {
+      const r = rect(hover), cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+      const hw = Math.max(r.w * 0.6, hover.gw * cam.z * 1.3) / 2, hh = Math.max(r.h * 0.6, hover.gh * cam.z * 1.3) / 2;
+      if (Math.abs(px - cx) <= hw && Math.abs(py - cy) <= hh) return { c: hover.c, f: hover };
+    }
+    let best = null, bd = Infinity;
+    for (const f of files) {
+      if (f === hover) continue;
+      const r = rect(f), dx = Math.max(r.x - px, 0, px - r.x - r.w), dy = Math.max(r.y - py, 0, py - r.y - r.h), d = dx + dy;
+      if (d < bd) { bd = d; best = f; if (!d) break; }
+    }
+    if (best && bd <= GAP * cam.z * 1.5 + 3) return { c: best.c, f: best };   // the gutters between renders count as the nearest one
+    if (hover && bd > 0) {                                                      // in the ring a swell opens up: stay put
+      const r = rect(hover);
+      if (px >= r.x - 8 && px <= r.x + r.w + 8 && py >= r.y - 8 && py <= r.y + r.h + 8) return { c: hover.c, f: hover };
+    }
+    const X = wx(px), Y = wy(py);
+    for (let i = clusters.length - 1; i >= 0; i--) {
+      const c = clusters[i], x = X - (c.x - c.w / 2), y = Y - (c.y - c.h / 2);
+      if (x >= -GAP && y >= -GAP && x <= c.w + GAP && y <= c.h + GAP) return { c };
+    }
+    return null;
+  }
+
+  /* ---------- picking ---------- */
+  function pick(px, py) {
+    for (let i = clusters.length - 1; i >= 0; i--) {
+      const c = clusters[i];
+      if (px >= c.lx - 4 && px <= c.lx + c.lw && py >= c.ly - 15 && py <= c.ly + 5) return { c };
+      const x = wx(px) - (c.x - c.w / 2), y = wy(py) - (c.y - c.h / 2);
+      const m = c === hover?.c ? swell * 2 + GAP : GAP;          // pushed-out renders can sit past the block's edge
+      if (x < -m || y < -m || x > c.w + m || y > c.h + m) continue;
+      const inside = (f) => { const r = rect(f); return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h; };
+      const up = c.files.filter((f) => f.s > 1.02).sort((a, b) => b.s - a.s);
+      for (const f of up) if (inside(f)) return { c, f };
+      for (const f of c.files) if (f.s <= 1.02 && inside(f)) return { c, f };
+      if (x < -GAP || y < -GAP || x > c.w + GAP || y > c.h + GAP) continue;
+      return { c };
+    }
+    return null;
+  }
+
+  /* ---------- pointer: pan the field, drag a block, click a render ---------- */
+  let panning = false, dragging = null, down = null, moved = false;
+  const pts = new Map(); let pinch = null;
+  const local = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+
+  cv.addEventListener("pointerdown", (e) => {
+    cv.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, local(e));
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: cam.z }; return; }
+    const [px, py] = local(e);
+    down = { px, py, cx: cam.x, cy: cam.y, hit: pick(px, py) };
+    moved = false; follow = false; aim.on = false;
+  });
+  cv.addEventListener("pointermove", (e) => {
+    const [px, py] = local(e);
+    if (pts.has(e.pointerId)) pts.set(e.pointerId, [px, py]);
+    if (pinch && pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (pinch.z * d / pinch.d) / cam.z);
+      return;
+    }
+    if (down) {
+      if (!moved && Math.hypot(px - down.px, py - down.py) > 4) {
+        moved = true;
+        if (down.hit) { dragging = down.hit.c; dragging.pin = true; dragging.ox = wx(px) - dragging.x; dragging.oy = wy(py) - dragging.y; }
+        else panning = true;
+        cv.classList.add("drag");
+      }
+      if (dragging) { dragging.x = wx(px) - dragging.ox; dragging.y = wy(py) - dragging.oy; heat = Math.max(heat, 0.25); dirty(); }
+      else if (panning) { cam.x = down.cx - (px - down.px) / cam.z; cam.y = down.cy - (py - down.py) / cam.z; dirty(); }
+      return;
+    }
+    ptr = [px, py]; dirty();
+  });
+  const up = (e) => {
+    pts.delete(e.pointerId);
+    if (pinch) { if (pts.size < 2) pinch = null; down = null; return; }
+    if (!down) return;
+    if (!moved) {
+      const h = down.hit;
+      if (h?.f) show(h.f);
+      else if (h?.c) frame([h.c], 0.8);
+      else if (open) hide();
+    }
+    if (dragging) { dragging.pin = false; dragging = null; }
+    panning = false; down = null; cv.classList.remove("drag");
+    retarget();
+  };
+  cv.addEventListener("pointerup", up);
+  cv.addEventListener("pointercancel", up);
+  cv.addEventListener("pointerleave", () => { ptr = null; if (!down) { hover = hoverC = null; retarget(); } });
+  cv.addEventListener("dblclick", (e) => { const [px, py] = local(e); if (!pick(px, py)) zoomAt(px, py, 2); });
+  cv.addEventListener("wheel", (e) => {
+    e.preventDefault(); follow = false;
+    const [px, py] = local(e);
+    if (e.ctrlKey || e.metaKey) zoomAt(px, py, Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.0025)));
+    else { aim.on = false; cam.x += e.deltaX / cam.z; cam.y += e.deltaY / cam.z; dirty(); }
+  }, { passive: false });
+
+  /* ---------- drawer: the real thing ---------- */
+  const fmt = (n) => n > 1e6 ? (n / 1e6).toFixed(1) + " MB" : n > 1e3 ? Math.round(n / 1e3) + " KB" : n + " B";
+  function show(f) {
+    const was = open; open = f;
+    $("drawer").classList.add("on");
+    $("dname").textContent = f.name;
+    $("dpath").textContent = f.p;
+    $("dsize").textContent = fmt(f.s);
+    $("dopen").href = STUDIO + (f.live || f.p);
+    const v = $("dview"); v.innerHTML = "";
+    const pre = $("dtext"); pre.hidden = true; pre.textContent = "";
+    let el;
+    if (f.live) { el = document.createElement("iframe"); el.src = STUDIO + f.live; el.loading = "lazy"; }
+    else if (f.k === "video") { el = document.createElement("video"); Object.assign(el, { src: STUDIO + f.p, muted: true, autoplay: true, loop: true, playsInline: true, poster: thumb(f) }); }
+    else if (f.k === "image") { el = new Image(); el.src = STUDIO + f.p; el.style.background = "var(--view)"; el.style.padding = "18px"; }
+    else { el = new Image(); el.src = thumb(f); el.style.objectFit = "cover"; }
+    v.appendChild(el);
+    if (f.k === "code" || (f.k === "page" && !f.live)) {
+      pre.hidden = false;
+      fetch(STUDIO + f.p).then((r) => r.text()).then((t) => { if (open === f) pre.textContent = t.split("\n").slice(0, 4000).join("\n"); });
+    }
+    const sib = $("dsib"); sib.hidden = !pre.hidden;
+    if (sib.hidden) sib.innerHTML = "";
+    else if (!was || was.c !== f.c || !sib.childElementCount) {
+      sib.innerHTML = "";
+      for (const s of f.c.files) {
+        const i = new Image(); i.src = thumb(s); i.title = s.name; i.loading = "lazy";
+        i.onclick = () => show(s); i._f = s; sib.appendChild(i);
+      }
+    }
+    for (const i of sib.children) i.classList.toggle("on", i._f === f);
+    sib.querySelector(".on")?.scrollIntoView({ block: "nearest" });
+    // bring it into view, left of the drawer
+    const room = VW > 720 ? 460 : 0, x = sx(f.c.x - f.c.w / 2 + f.gx + f.gw / 2), y = sy(f.c.y - f.c.h / 2 + f.gy + f.gh / 2);
+    if (x > VW - room - 40 || x < 40 || y < 40 || y > VH - 40) {
+      Object.assign(aim, { x: f.c.x - f.c.w / 2 + f.gx + f.gw / 2 + room / 2 / cam.z, y: f.c.y - f.c.h / 2 + f.gy + f.gh / 2, z: cam.z, on: true });
+    }
+    dirty();
+  }
+  function hide() { open = null; $("drawer").classList.remove("on"); $("dview").innerHTML = ""; dirty(); }
+  $("dclose").onclick = hide;
+
+  /* ---------- side ---------- */
+  const count = (k) => k.match ? files.filter((f) => k.match.includes(f.k)).length : files.length;
+  $("kinds").innerHTML = `<i class="glider"></i>` + KINDS.map((k, i) => `<button class="item${i ? "" : " on"}" data-i="${i}"><svg class="i"><use href="#i-${k.icon}"/></svg><span>${k.label}</span><em>${count(k)}</em></button>`).join("");
+  const glider = $("kinds").querySelector(".glider");
+  function glideTo(b, now) {
+    if (now) glider.style.transition = "none";
+    glider.style.height = b.offsetHeight + "px"; glider.style.transform = `translateY(${b.offsetTop}px)`;
+    if (now) { glider.offsetWidth; glider.style.transition = ""; }
+  }
+  glideTo($("kinds").querySelector(".item.on"), true);
+  $("kinds").onclick = (e) => {
+    const b = e.target.closest(".item"); if (!b) return;
+    if (cycling) { clearInterval(cycling); cycling = null; $("fire").classList.remove("on"); $("fire").setAttribute("aria-pressed", false); }
+    setKind(+b.dataset.i);
+  };
+  const listed = [...clusters].sort((a, b) => a.root - b.root || a.id.localeCompare(b.id));
+  $("projects").innerHTML = listed.map((c) => `<button class="item" data-id="${c.id}"><span class="dot"><i></i></span><span>${c.id}</span><em>${c.files.length}</em></button>`).join("");
+  $("projects").onclick = (e) => { const b = e.target.closest(".item"); if (b) { follow = false; frame([byId[b.dataset.id]], 0.8); } };
+  $("projects").onmouseover = (e) => { const b = e.target.closest(".item"); const c = b && byId[b.dataset.id]; if (c !== hoverC) { hoverC = c; retarget(); } };
+  $("projects").onmouseleave = () => { hoverC = null; retarget(); };
+  $("foot").textContent = `${files.length} files · ${clusters.length} projects`;
+
+  const q = $("q");
+  q.oninput = () => { query = q.value.trim().toLowerCase(); retarget(); };
+  q.onkeydown = (e) => {
+    if (e.key === "Enter") { const hit = clusters.filter((c) => c.files.some(wanted)); if (hit.length) { follow = false; frame(hit, 0.82); } q.blur(); }
+    if (e.key === "Escape") { q.value = ""; query = ""; retarget(); q.blur(); }
+  };
+
+  const mobile = matchMedia("(max-width: 720px)");
+  // refresh: the server re-runs the build (only what changed is rendered again), then the canvas reloads
+  async function refresh() {
+    if (document.body.classList.contains("building")) return;
+    document.body.classList.add("building");
+    $("foot").textContent = "Rendering new and changed files…";
+    try {
+      const r = await fetch("@build", { method: "POST", headers: { "x-canvas": "1" } });
+      if (!r.ok) throw new Error(await r.text());
+      location.reload();
+    } catch (err) {
+      document.body.classList.remove("building");
+      $("foot").textContent = "Refresh failed: " + String(err.message || err).slice(0, 80);
+    }
+  }
+  $("refresh").onclick = refresh;
+
+  const fold = () => { if (mobile.matches) document.body.classList.toggle("open"); else document.body.classList.toggle("folded"); };
+  $("fold").onclick = fold; $("unfold").onclick = fold;
+
+  function setTheme(t, save) {
+    document.documentElement.dataset.theme = t; P = PAL[t];
+    if (save) try { localStorage.setItem("canvas-theme", t); } catch {}
+    dirty();
+  }
+  const flip = () => setTheme(P === PAL.light ? "dark" : "light", true);
+  $("theme").onclick = flip;
+  matchMedia("(prefers-color-scheme: light)").addEventListener("change", (e) => {
+    let saved = null; try { saved = localStorage.getItem("canvas-theme"); } catch {}
+    if (!saved) setTheme(e.matches ? "light" : "dark");
+  });
+
+  $("zin").onclick = () => zoomAt(VW / 2, VH / 2, 1.4);
+  $("zout").onclick = () => zoomAt(VW / 2, VH / 2, 1 / 1.4);
+  $("zfit").onclick = () => frame(clusters);
+
+  /* ---------- keys ---------- */
+  let ring = -1;
+  addEventListener("keydown", (e) => {
+    if (e.target === q) return;
+    if (e.key === "/") { e.preventDefault(); q.focus(); return; }
+    if (e.key === "Escape") { if (open) hide(); else frame(clusters); return; }
+    if (e.key === "0" || e.key === "f") { frame(clusters); return; }
+    if (e.key === "t") { flip(); return; }
+    if (e.key === "v") { setView(view === "grid" ? "mass" : "grid", true); return; }
+    if (e.key === "s") { toggleCycle(); return; }
+    if (e.key === "r" && !e.metaKey && !e.ctrlKey) { refresh(); return; }
+    if (e.key === "=" || e.key === "+") { zoomAt(VW / 2, VH / 2, 1.4); return; }
+    if (e.key === "-") { zoomAt(VW / 2, VH / 2, 1 / 1.4); return; }
+    if (e.key === "[" || (e.metaKey && e.key === "b")) { e.preventDefault(); fold(); return; }
+    const dir = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!dir) return;
+    e.preventDefault(); follow = false;
+    if (open) { const l = open.c.files, i = l.indexOf(open); show(l[(i + dir + l.length) % l.length]); return; }
+    const order = [...clusters].sort((a, b) => a.y - b.y || a.x - b.x);
+    ring = (ring + dir + order.length) % order.length;
+    frame([order[ring]], 0.8);
+  });
+
+  $("views").onclick = (e) => { const b = e.target.closest("button[data-v]"); if (b && b.dataset.v !== view) setView(b.dataset.v, true); };
+  // the third button walks the side panel's tags in turn, each one lit on the panel and on the canvas for a beat
+  const CYCLE_MS = 900;
+  let cycling = null, cycleFrom = 0;
+  function setKind(i) {
+    kind = KINDS[i].id;
+    for (const x of $("kinds").querySelectorAll(".item")) x.classList.toggle("on", +x.dataset.i === i);
+    glideTo($("kinds").querySelector(".item.on"));
+    retarget();
+  }
+  function toggleCycle() {
+    if (cycling) { clearInterval(cycling); cycling = null; setKind(cycleFrom); }
+    else {
+      cycleFrom = Math.max(0, KINDS.findIndex((k) => k.id === kind));
+      let i = cycleFrom;
+      const next = () => { i = (i + 1) % KINDS.length; setKind(i); };
+      next(); cycling = setInterval(next, CYCLE_MS);
+    }
+    $("fire").classList.toggle("on", !!cycling); $("fire").setAttribute("aria-pressed", !!cycling);
+  }
+  $("fire").onclick = toggleCycle;
+  { let v = "grid"; try { v = localStorage.getItem("canvas-view") || "grid"; } catch {} setView(v, false); for (let i = 0; i < 40; i++) step(); }
+  frame(clusters, 0.86, true);
+  // pages first, then nearest the middle out
+  queue.push(...files.filter((f) => f.t).sort((a, b) => (a.k !== "page") - (b.k !== "page") || Math.hypot(a.c.x, a.c.y) - Math.hypot(b.c.x, b.c.y)));
+  pump();
+  dirty();
+  if (new URLSearchParams(location.search).has("lab")) window.__canvas = { files, clusters, cam, show, frame, rect, perf, toggleCycle };   // headless checks
+})();
+</script>
+</body>
+</html>

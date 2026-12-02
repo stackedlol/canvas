@@ -1,0 +1,11 @@
+{
+  "name": "@stackedlol/canvas",
+  "version": "0.1.0",
+  "description": "A visual exploration tool for project directories: every file as a micro render, one block per project, laid out as a node graph.",
+  "type": "module",
+  "bin": { "canvas": "serve.mjs" },
+  "scripts": { "start": "node serve.mjs" },
+  "files": ["serve.mjs", "build.mjs", "lib.mjs", "index.html", "render.html", "favicon.svg", "logo.svg"],
+  "engines": { "node": ">=22" },
+  "repository": "github:stackedlol/canvas"
+}
